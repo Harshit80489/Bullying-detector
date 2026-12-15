@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hinglish Cyberbullying Detector</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1b2430;--muted:#5d6b7c;--line:#e2e6ec;--bad:#c2344a;--badbg:#fdecef;--ok:#1f7a55;--okbg:#e8f6ef;--accent:#2a5bd7}
+@media (prefers-color-scheme:dark){:root{--bg:#10151c;--card:#182029;--ink:#e8edf3;--muted:#93a1b2;--line:#2a3542;--bad:#ff7a8d;--badbg:#3a1d25;--ok:#5fd3a0;--okbg:#17332a;--accent:#7ea3ff}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:720px;margin:0 auto;padding:32px 16px 56px}
+h1{font-size:1.6rem;margin:0 0 4px}
+.sub{color:var(--muted);margin:0 0 24px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px}
+textarea{width:100%;min-height:110px;resize:vertical;border:1px solid var(--line);border-radius:10px;padding:12px;font:inherit;background:var(--bg);color:var(--ink)}
+textarea:focus{outline:2px solid var(--accent);border-color:transparent}
+.row{display:flex;gap:10px;align-items:center;justify-content:space-between;margin-top:12px;flex-wrap:wrap}
+button{border:0;border-radius:10px;padding:10px 20px;font:inherit;font-weight:600;cursor:pointer;background:var(--accent);color:#fff}
+button:disabled{opacity:.6;cursor:wait}
+.count{color:var(--muted);font-size:.85rem}
+.chips{margin-top:14px;display:flex;flex-wrap:wrap;gap:8px}
+.chip{background:var(--bg);border:1px solid var(--line);color:var(--ink);font-weight:400;font-size:.85rem;padding:5px 10px;border-radius:999px}
+#result{margin-top:20px;display:none}
+.verdict{border-radius:12px;padding:16px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.verdict.bad{background:var(--badbg);color:var(--bad)}
+.verdict.ok{background:var(--okbg);color:var(--ok)}
+.verdict b{font-size:1.25rem}
+.pct{font-size:.95rem}
+.bar{height:8px;background:var(--line);border-radius:99px;overflow:hidden;margin-top:10px}
+.bar>i{display:block;height:100%;background:currentColor}
+h3{font-size:.85rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:20px 0 8px}
+.cat{display:flex;align-items:center;gap:10px;margin:6px 0;font-size:.95rem}
+.cat span.n{width:150px;flex:none}
+.cat .bar{flex:1;margin:0;color:var(--accent)}
+.cat span.p{width:48px;text-align:right;color:var(--muted)}
+.note{font-size:.85rem;color:var(--muted);margin-top:8px}
+code{background:var(--bg);padding:2px 6px;border-radius:6px}
+footer{margin-top:28px;color:var(--muted);font-size:.82rem}
+.err{color:var(--bad);margin-top:12px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Hinglish Cyberbullying Detector</h1>
+  <p class="sub">Hinglish (Hindi + English) comment likho — model batayega ki bullying hai ya nahi, aur kis category ki.</p>
+
+  <div class="card">
+    <textarea id="text" maxlength="1000" placeholder="e.g. tu bahut ganda dikhta hai, kisi ko tera chehra pasand nahi" autofocus></textarea>
+    <div class="row">
+      <span class="count"><span id="n">0</span>/1000</span>
+      <button id="go">Analyse karo</button>
+    </div>
+    <div class="chips" id="chips"></div>
+    <div class="err" id="err"></div>
+
+    <div id="result">
+      <div class="verdict" id="verdict">
+        <b id="vtxt"></b><span class="pct" id="vpct"></span>
+      </div>
+      <div class="bar" id="vbar" style="display:none"></div>
+      <div id="catbox">
+        <h3>Bullying category</h3>
+        <div id="cats"></div>
+      </div>
+      <div class="note" id="decnote" style="display:none"></div>
+    </div>
+  </div>
+
+  <footer>
+    Model: TF-IDF (word + char n-grams) + Logistic Regression, obfuscation-aware training
+    (leetspeak <code>g44l1</code>, spacing <code>g a a l i</code> decode hota hai).
+    Ye ek academic prototype hai — galtiyan kar sakta hai, kisi ko punish karne ke liye sirf isi par depend mat karo.
+  </footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const samples=["tu bahut ganda dikhta hai, kisi ko tera chehra pasand nahi","Bhai kal ki meeting ka link bhej dena please","Tu k4l bhi g44l1 d3 r4h4 th4, creepy hai","Aaj ka match mast tha, congratulations team!","Hum tujhe group me nahi lenge, tu nikal ja"];
+samples.forEach(s=>{const b=document.createElement('button');b.className='chip';b.textContent=s.length>34?s.slice(0,34)+'…':s;b.onclick=()=>{$('text').value=s;$('n').textContent=s.length;run()};$('chips').appendChild(b)});
+$('text').addEventListener('input',e=>$('n').textContent=e.target.value.length);
+$('text').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey))run()});
+$('go').onclick=run;
+async function run(){
+  $('err').textContent='';
+  const text=$('text').value.trim(); if(!text){$('err').textContent='Pehle koi comment likho.';return}
+  $('go').disabled=true;
+  try{
+    const r=await fetch('/api/predict',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})});
+    const d=await r.json(); if(!r.ok) throw new Error(d.error||'Error');
+    show(d);
+  }catch(e){$('err').textContent=e.message;$('result').style.display='none'}
+  $('go').disabled=false;
+}
+function show(d){
+  $('result').style.display='block';
+  const bad=d.is_bullying, v=$('verdict');
+  v.className='verdict '+(bad?'bad':'ok');
+  $('vtxt').textContent=bad?'Bullying ⚠️':'Not Bullying ✅';
+  const p=(d.bullying_probability*100).toFixed(1);
+  $('vpct').textContent='Bullying probability: '+p+'%';
+  const bar=$('vbar');bar.style.display='block';bar.style.color=bad?'var(--bad)':'var(--ok)';bar.innerHTML='<i style="width:'+p+'%"></i>';
+  $('catbox').style.display=bad?'block':'none';
+  $('cats').innerHTML=(d.category_top3||[]).map(c=>'<div class="cat"><span class="n">'+esc(c.category)+'</span><div class="bar"><i style="width:'+(c.probability*100)+'%"></i></div><span class="p">'+(c.probability*100).toFixed(0)+'%</span></div>').join('');
+  const n=$('decnote');
+  if(d.decoded_changed){n.style.display='block';n.innerHTML='Obfuscation decode hua: <code>'+esc(d.processed)+'</code>'}else n.style.display='none';
+}
+function esc(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+</script>
+</body>
+</html>
